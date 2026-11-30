@@ -1,10 +1,8 @@
 <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Catalogue Drift</title>
 <style>
-*{box-sizing:border-box}body{font:15px/1.5 system-ui,sans-serif;color:#202a23;background:#f8faf6;margin:0;padding:20px}h1{font-size:25px;margin:0}h2{font-size:16px;margin:.25rem 0}.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}section{min-width:0;border:1px solid #c9d1c5;padding:14px;border-radius:8px;background:white}label{display:block;font-weight:600;margin:.5rem 0}select{display:block;width:100%;padding:8px;font:inherit}article{white-space:pre-wrap;overflow-wrap:anywhere}p{overflow-wrap:anywhere}mark{background:#ffdfb0;color:inherit}#after mark{background:#ccecc9}button{padding:6px 10px}small{color:#46534a} @media(max-width:600px){.grid{grid-template-columns:1fr}}
-header{position:relative;display:flex;align-items:center;min-height:88px;padding-right:88px}
-#flyIn{position:absolute;top:0;right:0;width:84px;height:90px;pointer-events:none}
+*{box-sizing:border-box}body{font:15px/1.5 system-ui,sans-serif;color:#222;background:#fff;margin:0;padding:20px}h1{font-size:25px;margin:0}h2{font-size:16px;margin:.25rem 0}.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}section{min-width:0;border:1px solid #ccc;padding:14px;background:white}label{display:block;font-weight:600;margin:.5rem 0}select{display:block;width:100%;padding:8px;font:inherit}article{white-space:pre-wrap;overflow-wrap:anywhere}p{overflow-wrap:anywhere}mark{background:#ffdfb0;color:inherit}#after mark{background:#ccecc9}button{padding:6px 10px}small{color:#46534a} @media(max-width:600px){.grid{grid-template-columns:1fr}}
 </style>
-<header><h1>Catalogue Drift</h1><canvas id="flyIn" width="208" height="224" aria-hidden="true"></canvas></header><p>Choose an earlier capture and a later capture. You can pair any two pages, even when both the address and wording changed.</p>
+<h1>Catalogue Drift</h1><p>Choose an earlier capture and a later capture. You can pair any two pages, even when both the address and wording changed.</p>
 <details open><summary>Capture a page for comparison</summary><form id="captureForm">
 <label>Scope <select id="scope"><option value="page">Single page</option><option value="category">Forward-only category listings</option></select></label><div id="scopeHelp" hidden>Start with a direct category URL. Follow recognized child-category cards beneath that path and forward pagination. Stop when no eligible link remains.<label>Maximum listing pages <input type="number" id="limit" value="5" min="1" max="25"></label></div>
 <label>Page URL <input id="address" type="url" required></label>
@@ -16,29 +14,6 @@ header{position:relative;display:flex;align-items:center;min-height:88px;padding
 <div class="grid"><section><h2>Earlier version</h2><label>Site and capture<select id="leftRun"></select></label><label>Page<select id="leftPage"></select></label></section><section><h2>Later version</h2><label>Site and capture<select id="rightRun"></select></label><label>Page<select id="rightPage"></select></label></section></div>
 <p role="status" id="status"></p><div class="grid"><section><h2>Earlier text</h2><p id="oldURL"></p><article id="before"></article></section><section><h2>Later text</h2><p id="newURL"></p><article id="after"></article></section></div>
 <script>
-function playFlyIn() {
- const canvas=document.getElementById('flyIn'), ctx=canvas.getContext('2d');
- if(!ctx)return;
- const motion=matchMedia('(prefers-reduced-motion: reduce)');
- const sheet=new Image();
- sheet.onload=()=>{
-   const start=performance.now();
-   function draw(now){
-     const progress=motion.matches?1:Math.min(1,(now-start)/2800);
-     const frame=Math.floor(progress*47);
-     ctx.clearRect(0,0,208,224);
-     ctx.drawImage(sheet,(frame%8)*208,Math.floor(frame/8)*224,208,224,0,0,208,224);
-     const remaining=(1-progress)**2;
-     const travel=canvas.parentElement.clientWidth+canvas.clientWidth;
-     const lift=Math.sin(progress*Math.PI*2)*10*(1-progress);
-     canvas.style.transform='translate('+(-remaining*travel)+'px,'+lift+'px) scale('+(1-.55*remaining)+')';
-     if(progress<1)requestAnimationFrame(draw);
-   }
-   requestAnimationFrame(draw);
- };
- sheet.src='fly-in.png';
-}
-playFlyIn();
 const $=id=>document.getElementById(id),groups=new Map(); let version=0;
 const status=text=>{$('status').textContent=text};
 const option=(select,value,label)=>select.add(new Option(label,value));
@@ -91,7 +66,7 @@ async function show(reason='Manually paired.'){
  }catch(e){if(generation===version)status(e.message)}
 }
 const provider=$('provider'),form=$('captureForm');let retry=null;
-const fireLabel=()=>$('scope').value==='category'?'Scrape up to '+$('limit').value+' listing pages with Firecrawl (uses credits)':'Scrape 1 page with Firecrawl (uses credits)';
+const fireLabel=()=>$('scope').value==='category'?'Scrape up to '+$('limit').value+' listing pages with Firecrawl':'Scrape 1 page with Firecrawl';
 $('scope').onchange=()=>{retry=null;$('scopeHelp').hidden=$('scope').value!=='category';provider.onchange()};$('limit').oninput=()=>{if(provider.value==='Firecrawl')$('start').textContent=fireLabel()};
 if(location.hash==='#category'){$('scope').value='category';$('scopeHelp').hidden=false;document.querySelector('details').open=true}
 provider.onchange=()=>{const llm=provider.value==='Ollama';$('key').value='';$('keyLabel').textContent=llm?'Ollama token (if required)':'Firecrawl key (optional if FIRECRAWL_API_KEY is set)';$('modelFields').hidden=!llm;$('model').required=llm;$('server').required=llm;$('start').textContent=llm?(retry?'Retry Ollama on saved page':'Capture with Ollama'):fireLabel();};
