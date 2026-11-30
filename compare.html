@@ -1,0 +1,100 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Catalogue Drift</title>
+<style>
+*{box-sizing:border-box}body{font:15px/1.5 system-ui,sans-serif;color:#202a23;background:#f8faf6;margin:0;padding:20px}h1{font-size:25px;margin:0}h2{font-size:16px;margin:.25rem 0}.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}section{min-width:0;border:1px solid #c9d1c5;padding:14px;border-radius:8px;background:white}label{display:block;font-weight:600;margin:.5rem 0}select{display:block;width:100%;padding:8px;font:inherit}article{white-space:pre-wrap;overflow-wrap:anywhere}p{overflow-wrap:anywhere}mark{background:#ffdfb0;color:inherit}#after mark{background:#ccecc9}button{padding:6px 10px}small{color:#46534a} @media(max-width:600px){.grid{grid-template-columns:1fr}}
+</style>
+<h1>Catalogue Drift</h1><p>Choose an earlier capture and a later capture. You can pair any two pages, even when both the address and wording changed.</p>
+<details open><summary>Capture a page for comparison</summary><form id="captureForm">
+<label>Scope <select id="scope"><option value="page">Single page</option><option value="category">Forward-only category listings</option></select></label><div id="scopeHelp" hidden>Start with a direct category URL. Follow recognized child-category cards beneath that path and forward pagination. Stop when no eligible link remains.<label>Maximum listing pages <input type="number" id="limit" value="5" min="1" max="25"></label></div>
+<label>Page URL <input id="address" type="url" required></label>
+<label>Provider <select id="provider"><option>Ollama</option><option>Firecrawl</option></select></label>
+<div id="modelFields"><label>Ollama server <input id="server" type="url" required value="http://localhost:11434"></label>
+<label>Model tag <input id="model" required></label></div>
+<label><span id="keyLabel">Ollama token (if required)</span> <input id="key" type="password" autocomplete="off"></label>
+<button id="start">Capture with Ollama</button></form><p id="outcome" role="status"></p></details>
+<div class="grid"><section><h2>Earlier version</h2><label>Site and capture<select id="leftRun"></select></label><label>Page<select id="leftPage"></select></label></section><section><h2>Later version</h2><label>Site and capture<select id="rightRun"></select></label><label>Page<select id="rightPage"></select></label></section></div>
+<p role="status" id="status"></p><div class="grid"><section><h2>Earlier text</h2><p id="oldURL"></p><article id="before"></article></section><section><h2>Later text</h2><p id="newURL"></p><article id="after"></article></section></div>
+<script>
+const $=id=>document.getElementById(id),groups=new Map(); let version=0;
+const status=text=>{$('status').textContent=text};
+const option=(select,value,label)=>select.add(new Option(label,value));
+function pages(side){return groups.get($(side+'Run').value)||[]}
+function populate(side){
+ const select=$(side+'Page');select.replaceChildren();option(select,'','Choose a page');
+ for(const p of pages(side))option(select,p.ID,(p.State==='Partial'?'[Partial] ':'')+(p.Title||'Page')+' — '+p.URL+' · '+new Date(p.Saved).toLocaleTimeString());
+}
+function current(side){return pages(side).find(p=>p.ID===$(side+'Page').value)}
+function suggest(){
+ const old=current('left'),target=$('rightPage');target.value='';
+ if(!old)return show();
+ const left=pages('left'),right=pages('right').filter(p=>p.ID!==old.ID);
+ const signals=[];
+ for(const key of ['GTIN','SKU','URL']){
+   if(!old[key]||left.filter(p=>p[key]===old[key]).length!==1)continue;
+   const hits=right.filter(p=>p[key]===old[key]);
+   if(hits.length===1){
+     const p=hits[0];if(['SKU','GTIN'].some(k=>old[k]&&p[k]&&old[k]!==p[k]))continue;
+     signals.push([p,key]);
+   }
+ }
+ if(signals.length&&signals.every(([p])=>p.ID===signals[0][0].ID)){
+   target.value=signals[0][0].ID;return show('Paired by '+signals[0][1]+'.');
+ }
+ return show('Choose the corresponding later page manually.');
+}
+async function get(url){const res=await fetch(url);if(!res.ok)throw Error('Could not load the saved capture.');return res.json()}
+function lines(text){return (text||'').split(/\r?\n/).map(s=>s.trim().replace(/\s+/g,' ')).filter(Boolean)}
+function paint(id,own,other){
+ const counts=new Map();for(const s of other)counts.set(s,(counts.get(s)||0)+1);
+ const frag=document.createDocumentFragment();let changed=0;
+ for(const s of own){const n=counts.get(s)||0;if(n){counts.set(s,n-1);frag.append(document.createTextNode(s+'\n'))}else{const m=document.createElement('mark');m.textContent=s;frag.append(m,'\n');changed++}}
+ $(id).replaceChildren(frag);if(!own.length)$(id).textContent='No page text in this capture.';return changed
+}
+async function show(reason='Manually paired.'){
+ const generation=++version;const a=current('left'),b=current('right');
+ for(const id of ['before','after','oldURL','newURL'])$(id).replaceChildren();
+
+ try{const [old,next]=await Promise.all([a,b].map(p=>p?get('page?id='+encodeURIComponent(p.ID)):null));if(generation!==version)return;
+ for(const [id,c] of [['oldURL',old],['newURL',next]]){
+ if(!c)continue;
+ $(id).textContent=[c.Provider,c.Model,c.State,c.URL,c.SKU?'SKU '+c.SKU:'',c.Price].filter(Boolean).join(' · ');
+ if(c.State==='Partial'&&c.Provider==='Ollama'){const resume=document.createElement('button');resume.textContent='Retry extraction';resume.onclick=()=>{document.querySelector('details').open=true;$('scope').value='page';$('scopeHelp').hidden=true;provider.value='Ollama';retry=c.Run;provider.onchange();$('address').value=c.Requested||c.URL;$('model').value=c.Model||$('model').value;form.scrollIntoView()};$(id).append(' ',resume)}
+ }
+ if(!old||!next){if(old)$('before').textContent=old.Text||'';if(next)$('after').textContent=next.Text||'';return status(reason==='Manually paired.'?'Choose two pages.':reason)}
+ const l=lines(old.Text),r=lines(next.Text),removed=paint('before',l,r),added=paint('after',r,l);
+ const order=!removed&&!added&&l.some((s,i)=>s!==r[i]);
+ status(reason+' '+(a.URL===b.URL?'Same address.':'Address changed.')+' '+removed+' removed lines, '+added+' added lines.'+(order?' Line order changed.':''));
+ }catch(e){if(generation===version)status(e.message)}
+}
+const provider=$('provider'),form=$('captureForm');let retry=null;
+const fireLabel=()=>$('scope').value==='category'?'Scrape up to '+$('limit').value+' listing pages with Firecrawl (uses credits)':'Scrape 1 page with Firecrawl (uses credits)';
+$('scope').onchange=()=>{retry=null;$('scopeHelp').hidden=$('scope').value!=='category';provider.onchange()};$('limit').oninput=()=>{if(provider.value==='Firecrawl')$('start').textContent=fireLabel()};
+if(location.hash==='#category'){$('scope').value='category';$('scopeHelp').hidden=false;document.querySelector('details').open=true}
+provider.onchange=()=>{const llm=provider.value==='Ollama';$('key').value='';$('keyLabel').textContent=llm?'Ollama token (if required)':'Firecrawl key (optional if FIRECRAWL_API_KEY is set)';$('modelFields').hidden=!llm;$('model').required=llm;$('server').required=llm;$('start').textContent=llm?(retry?'Retry Ollama on saved page':'Capture with Ollama'):fireLabel();};
+provider.addEventListener('change',()=>{retry=null});$('address').oninput=()=>{retry=null;$('start').textContent=provider.value==='Ollama'?'Capture with Ollama':fireLabel()};
+form.onsubmit=async e=>{e.preventDefault();const button=$('start');button.disabled=true;$('outcome').textContent='Capturing page…';
+ const payload={url:$('address').value,provider:provider.value,server:$('server').value,model:$('model').value,key:$('key').value,resume:retry||'',mode:$('scope').value,limit:Number($('limit').value)};
+ try{const res=await fetch('capture',{method:'POST',headers:{'Content-Type':'application/json','X-Drift-Action':'capture'},body:JSON.stringify(payload)});const data=await res.json();
+ if(data.partial){retry=data.partial;button.textContent='Retry Ollama on saved page';$('outcome').textContent='Page saved. '+data.error;await init(data.partial)}
+ else if(!res.ok){$('outcome').textContent=data.error||'Capture failed.';await init()}
+ else{retry=null;provider.onchange();$('outcome').textContent=data.message||'Page saved for comparison.';await init(data.run)}
+ }catch(e){$('outcome').textContent=e.message}finally{button.disabled=false}
+};
+get('settings').then(p=>{$('server').value=p.halo_base||'http://localhost:11434';$('model').value=p.halo_model||''}).catch(()=>{});
+async function init(preferred){
+ const previous=$('leftRun').value,previousPage=$('leftPage').value;
+ groups.clear();for(const id of ['leftRun','rightRun','leftPage','rightPage'])$(id).replaceChildren();
+ status('Loading saved pages…');const {pages:all,skipped}=await get('list');
+ for(const p of all){let host;try{host=new URL(p.URL).host}catch{host=p.URL}const key=JSON.stringify([p.Group||p.Run,host,p.Provider]);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(p)}
+ for(const side of ['left','right']){
+ for(const [key,rows] of groups){const [,host]=JSON.parse(key);option($(side+'Run'),key,rows[0].Provider+' · '+host+' · '+new Date(rows[0].Saved).toLocaleString()+' · '+rows.length+' pages · '+rows[0].Run.slice(-6))}
+ $(side+'Run').onchange=()=>{populate(side);if(side==='left')$('leftPage').selectedIndex=pages(side).length?1:0;suggest()};
+ $(side+'Page').onchange=()=>side==='left'?suggest():show();
+ }
+ if(!all.length)return status('No saved pages yet. Capture a page with either provider.'+(skipped?' Unreadable captures: '+skipped+'.':''));
+ if(groups.has(previous))$('leftRun').value=previous;
+ $('rightRun').selectedIndex=groups.size-1;for(const [key,rows] of groups)if(rows.some(p=>p.Run===preferred))$('rightRun').value=key;
+ populate('left');populate('right');$('leftPage').selectedIndex=1;if(pages('left').some(p=>p.ID===previousPage))$('leftPage').value=previousPage;await suggest();
+ if(skipped)document.body.append(document.createTextNode(skipped+' unreadable capture files were skipped.'));
+}
+init().catch(e=>status(e.message));
+</script>
