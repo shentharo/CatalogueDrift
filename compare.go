@@ -17,6 +17,9 @@ import (
 //go:embed compare.html
 var comparisonUI []byte
 
+//go:embed fly-in.png
+var flyInFrames []byte
+
 type capture struct {
 	Group                                                                    string
 	ID, Run, URL, Title, SKU, GTIN, Provider, State, Price, Model, Requested string
@@ -213,9 +216,12 @@ func (s *catalogue) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.URL.Path {
+	case "fly-in.png":
+		w.Header().Set("Content-Type", "image/png")
+		w.Write(flyInFrames)
 	case "":
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; base-uri 'none'")
 		w.Write(comparisonUI)
 	case "settings":
 		var prefs struct {
